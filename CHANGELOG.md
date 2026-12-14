@@ -4,6 +4,30 @@
 
 All notable changes to this project are documented here.
 
+## [0.10.0] - 2026-12-14
+
+### Added
+
+- Find and inspect code with `find`, `grep`, `outline`, `read`, `callers`,
+  `callees`, `context`, `refs`, `impact` and `tests`.
+- Run read-only queries together with `batch` or read several symbols with
+  one `read` command.
+- Limit combined navigation and batch output with `--max-output-tokens`.
+- Run `npm run bench` to compare 13 scripted code investigation workflows.
+
+### Changed
+
+- Read-only graph queries infer the closest unique indexed project. Pass
+  `--project` to override the choice or resolve a tie.
+- Single search matches now include the qualified name in follow-up commands.
+  Empty text searches and successful multi-symbol reads use less space.
+
+### Fixed
+
+- Warn about missing indexed paths, unverified source and unknown trace totals.
+- Report available fields when none of the requested fields exist, and give
+  specific recovery hints for backend configuration and permission failures.
+
 ## [0.9.0] - 2026-10-17
 
 ### Added
