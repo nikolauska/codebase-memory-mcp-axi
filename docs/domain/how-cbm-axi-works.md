@@ -43,6 +43,10 @@ If the repository is not indexed, the agent indexes it with `index_repository`. 
 
 Read-only single-project graph queries select the closest indexed root for the current directory. If several indexes share that root, pass `--project <name>` to choose one. Explicit projects skip discovery. When the CLI knows the root, it checks search result paths for signs of a stale index.
 
+Start with `cbm-axi find <query>` for symbols or `cbm-axi grep <text>` for indexed text. For an identifier, `find` tries an exact name before ranked search. Narrow it with `--file <glob>`. Use `outline <file>`, `read <symbol>`, `callers <symbol>` and `callees <symbol>` for individual questions.
+
+`cbm-axi context <symbol>` resolves an exact name, then fetches source and a one-hop call trace in parallel. Multiple candidates are listed for disambiguation. Pass a qualified name to select one. Use `--no-source` to skip source, `--depth <n>` to follow more calls, or `--include-tests` to include tests. The backend applies `--max-output-tokens` separately to the snippet and trace.
+
 Agents usually orient with the project list, index status, and graph schema. They can then:
 
 - search graph symbols and source code;

@@ -1,3 +1,4 @@
+import { NAVIGATION, navigationHelp } from "./navigation.js";
 import type { AxiCliCommand } from "axi-sdk-js";
 import { validation } from "../errors.js";
 import type { BackendRunner } from "../shared.js";
@@ -6,6 +7,7 @@ import { TOOLS, toolCommand } from "./tool.js";
 
 const COMMANDS: Record<string, string> = {
   "(none)": "Show the current directory's project status and next commands",
+  ...NAVIGATION,
   ...Object.fromEntries(Object.entries(TOOL_GUIDE).map(([tool, { summary }]) => [tool, summary])),
   "tool <name>": "Run a backend tool that has no named command yet",
   "setup hooks": "Install session hooks for Claude Code, Codex, and OpenCode (edits user config)",
@@ -27,6 +29,8 @@ const NOTES = [
 
 const EXAMPLES = [
   "cbm-axi",
+  "cbm-axi find <identifier>",
+  "cbm-axi context <symbol>",
   'cbm-axi search_graph --project <project> --query "<terms>"',
   "cbm-axi get_code_snippet --project <project> --qualified-name <qn>",
   "cbm-axi trace_path --project <project> --function-name <name> --direction inbound",
@@ -56,4 +60,5 @@ export function createHelpCommand(backend: BackendRunner): AxiCliCommand<undefin
 
 export function commandHelp(command: string): string | undefined {
   if (command === "setup") return "usage: cbm-axi setup hooks\n";
+  return navigationHelp(command);
 }

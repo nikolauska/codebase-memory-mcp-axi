@@ -1,3 +1,4 @@
+import { navigationCommands } from "./commands/navigation.js";
 import { readFile } from "node:fs/promises";
 import {
   installSessionStartHooks,
@@ -27,6 +28,7 @@ export async function run(argv: string[], dependencies: RunDependencies = {}): P
   const backend = requireBackendVersion(dependencies.backend ?? runBackend);
   const installHooks = dependencies.installHooks ?? installSessionStartHooks;
   const commands: Record<string, AxiCliCommand<undefined>> = {
+    ...navigationCommands(backend),
     ...createToolCommands(backend),
     tool: createForwardToolCommand(backend),
     help: createHelpCommand(backend),

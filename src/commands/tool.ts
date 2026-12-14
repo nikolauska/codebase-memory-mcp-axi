@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve, relative, isAbsolute, sep } from "node:path";
 import { requestTool, JSON_FORMAT_TOOLS } from "../request.js";
-import { resolveProject } from "./dashboard.js";
+import { resolveProject, type ProjectRoot } from "./dashboard.js";
 import type { AxiCliCommand } from "axi-sdk-js";
 import { executeBackend } from "../backend.js";
 import { operational, validation } from "../errors.js";
@@ -74,7 +74,7 @@ export function createForwardToolCommand(backend: BackendRunner): AxiCliCommand<
   return async (args) => {
     const [tool, ...toolArgs] = args;
     if (!tool) validation("tool requires a tool name", "Run `cbm-axi tool <name> [flags]`");
-    return toolCommand(tool, toolArgs, backend, true);
+    return toolCommand(tool, toolArgs, backend, { allowUnknown: true });
   };
 }
 
@@ -82,15 +82,17 @@ export async function toolCommand(
   tool: string,
   args: string[],
   backend: BackendRunner,
-  allowUnknown = false,
+  options: { allowUnknown?: boolean; inferred?: ProjectRoot } = {},
 ): Promise<string | JsonObject> {
-  if (!allowUnknown && !TOOLS.has(tool))
+  if (!options.allowUnknown && !TOOLS.has(tool))
     validation(`unknown MCP tool: ${tool}`, "Run `cbm-axi --help`");
   const parsed = outputFlags(args);
   if (parsed.help) return toolHelp(tool, backend);
   let toolArgs = ToolArgs.parse(tool, parsed.toolArgs);
   const inferred =
-    AUTO_PROJECT.has(tool) && !toolArgs.has("project") ? await resolveProject(backend) : undefined;
+    AUTO_PROJECT.has(tool) && !toolArgs.has("project")
+      ? (options.inferred ?? (await resolveProject(backend)))
+      : undefined;
   if (inferred) toolArgs = toolArgs.with({ project: inferred.name });
   if (tool === "search_graph" && !toolArgs.has("limit"))
     toolArgs = toolArgs.with({ limit: SEARCH_GRAPH_LIMIT });

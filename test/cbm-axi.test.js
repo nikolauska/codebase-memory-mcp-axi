@@ -612,3 +612,85 @@ test("quotes symbol names with apostrophes and shell expansions in suggestions",
   }));
   assert.ok(output.includes("--qualified-name 'demo.it'\\\\''s$here'"), output);
 });
+
+test("short navigation commands delegate with explicit scope and direction", async () => {
+  for (const [command, tool, flag, direction] of [
+    ["grep", "search_code", "--pattern"],
+    ["read", "get_code_snippet", "--qualified-name"],
+    ["outline", "get_file_outline", "--file-path"],
+    ["callers", "trace_path", "--function-name", "inbound"],
+    ["callees", "trace_path", "--function-name", "outbound"],
+  ]) {
+    const calls = [];
+    await runWith([command, "run", "--project", "demo"], (args) => {
+      calls.push(args);
+      return { stdout: structured({ ok: true }) };
+    });
+    assert.equal(calls.length, 1);
+    const args = calls[0];
+    assert.equal(args[2], tool);
+    assert.equal(args[args.indexOf(flag) + 1], "run");
+    if (direction) assert.equal(args[args.indexOf("--direction") + 1], direction);
+    assert.match(
+      await runWith(["help", command], () => assert.fail()),
+      new RegExp("cbm-axi " + command),
+    );
+  }
+});
+test("find tries an exact identifier before ranked search and preserves the file filter", async () => {
+  const calls = [];
+  const output = await runWith(["find", "run$", "--project", "demo", "--file", "src"], (args) => {
+    calls.push(args);
+    return { stdout: structured({ cols: ["qn"], rows: calls.length === 1 ? [] : [["demo.run"]] }) };
+  });
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].includes("^run\\$$"));
+  assert.ok(calls[1].includes("--query"));
+  assert.ok(calls.every((args) => args.includes("--file-pattern")));
+  assert.match(output, /demo.run/);
+});
+test("context selects a unique qualified name, includes source and traces direct relationships", async () => {
+  const calls = [];
+  const output = await runWith(["context", "run", "--include-tests"], (args) => {
+    calls.push(args);
+    if (args[2] === "list_projects")
+      return { stdout: structured({ projects: [{ name: "demo", root_path: process.cwd() }] }) };
+    if (args[2] === "search_graph")
+      return { stdout: structured({ cols: ["qn"], rows: [["demo.run"]] }) };
+    if (args[2] === "get_code_snippet")
+      return { stdout: structured({ source: "return 42", qualified_name: "demo.run" }) };
+    return { stdout: structured({ callers: [{ qn: "demo.test" }], callees: [] }) };
+  });
+  assert.equal(calls.length, 4);
+  assert.ok(calls.slice(2).every((args) => args.includes("demo.run") && args.includes("demo")));
+  const trace = calls.find((args) => args[2] === "trace_path");
+  assert.equal(trace[trace.indexOf("--depth") + 1], "1");
+  assert.equal(trace[trace.indexOf("--include-tests") + 1], "true");
+  assert.match(output, /return 42/);
+  assert.match(output, /demo.test/);
+});
+test("context returns choices for duplicate names and never traces a guess", async () => {
+  const calls = [];
+  const output = await runWith(["context", "run", "--project", "demo"], (args) => {
+    calls.push(args[2]);
+    return { stdout: structured({ cols: ["qn"], rows: [["a.run"], ["b.run"]] }) };
+  });
+  assert.deepEqual(calls, ["search_graph"]);
+  assert.match(output, /a.run/);
+  assert.match(output, /b.run/);
+  assert.match(output, /cbm-axi context/);
+});
+test("keeps stale path warnings in find and source-free context", async () => {
+  for (const command of ["find", "context"]) {
+    const output = await runWith(
+      [command, "run", ...(command === "context" ? ["--no-source"] : [])],
+      (args) => {
+        if (args[2] === "list_projects")
+          return { stdout: structured({ projects: [{ name: "demo", root_path: process.cwd() }] }) };
+        if (args[2] === "trace_path") return { stdout: structured({ callers: [] }) };
+        return { stdout: structured({ cols: ["qn", "file"], rows: [["demo.run", "missing.go"]] }) };
+      },
+    );
+    assert.match(output, /stale/);
+  }
+});
