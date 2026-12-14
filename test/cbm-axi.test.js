@@ -493,3 +493,68 @@ test("installs SDK hooks through setup hooks", async () => {
   assert.deepEqual(options.binaryNames, ["cbm-axi"]);
   assert.match(io.output(), /hooks installed or already up to date/);
 });
+
+test("warns about unavailable source and uncertain caller counts", async () => {
+  const snippet = await runWith(
+    ["get_code_snippet", "--project", "demo", "--qualified-name", "run"],
+    () => ({
+      stdout: structured({
+        source: "(source not available)",
+        content_verified: false,
+        store_generation: "legacy",
+      }),
+    }),
+  );
+  assert.match(snippet, /warning: .*stale/);
+  assert.match(snippet, /index_status --project demo/);
+  const trace = await runWith(
+    ["trace_path", "--project", "demo", "--function-name", "run"],
+    () => ({
+      stdout: structured({ callers: [], callers_total: 0, callers_total_relation: "unknown" }),
+    }),
+  );
+  assert.doesNotMatch(trace, /0 found/);
+  assert.match(trace, /unknown/);
+  assert.match(trace, /index_status --project demo/);
+});
+
+test("reports invalid projections and effective search flags", async () => {
+  const output = await runWith(
+    ["search_graph", "--project", "demo", "--fields", "path,name"],
+    () => ({ stdout: structured({ cols: ["qn", "file"], rows: [["demo.run", "run.ts"]] }) }),
+  );
+  assert.equal(process.exitCode, 2);
+  assert.match(output, /Available fields.*qn,file/);
+  const help = await runWith(["search_graph", "--help"], () => ({
+    stdout: "Usage:\n  --fields <array>\n  --limit <integer> [default: 50]",
+  }));
+  assert.equal(help.match(/--fields/g).length, 1);
+  assert.match(help, /--limit <integer> \[default: 20\]/);
+});
+
+test("gives runtime settings failures a relevant recovery hint", async () => {
+  const output = await runWith(["list_projects"], () => ({
+    stdout: "",
+    status: 1,
+    stderr: "could not load saved runtime settings",
+  }));
+  assert.doesNotMatch(output, /Install/);
+  assert.match(output, /BACKEND_CONFIG/);
+});
+
+test("compacts empty text searches while retaining full diagnostics on request", async () => {
+  const handler = () => ({
+    stdout: structured({
+      results: [],
+      raw_matches: [],
+      raw_match_count: 0,
+      total_grep_matches: 0,
+      has_more: false,
+    }),
+  });
+  const args = ["search_code", "--project", "demo", "--pattern", "xyz"];
+  const output = await runWith(args, handler);
+  assert.doesNotMatch(output, /raw_matches|total_grep_matches|has_more/);
+  assert.match(output, /search_graph --project demo --query xyz/);
+  assert.match(await runWith([...args, "--full"], handler), /raw_matches/);
+});

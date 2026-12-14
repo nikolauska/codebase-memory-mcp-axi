@@ -122,8 +122,23 @@ export async function toolCommand(
     if (next.command(tool) === toolArgs.command(tool)) continue;
     help.push(`Run \`${next.command(tool)}${fieldsFlag}\` for more ${label}`);
   }
-  if (shaped.empty) help.push(`Run \`cbm-axi ${tool} --help\` for filters`);
-  else if (isObject(value) && typeof value.state === "string") {
+  if (shaped.output.warning && project)
+    help.push(
+      `Run \`cbm-axi index_status --project ${shellQuote(project)}\` to check index coverage`,
+    );
+  if (shaped.empty) {
+    const pattern = toolArgs.get("pattern");
+    if (
+      tool === "search_code" &&
+      project &&
+      typeof pattern === "string" &&
+      /^[a-zA-Z_]\w*$/.test(pattern)
+    )
+      help.push(
+        `Try \`cbm-axi search_graph --project ${shellQuote(project)} --query ${pattern}\` for symbols`,
+      );
+    else if (!shaped.output.warning) help.push(`Run \`cbm-axi ${tool} --help\` for filters`);
+  } else if (isObject(value) && typeof value.state === "string") {
     // Only async starts and status checks report a job state. Until the job succeeds the
     // graph is unchanged, so poll instead of suggesting searches.
     if (typeof value.poll === "string") {
@@ -184,6 +199,12 @@ async function toolHelp(tool: string, backend: BackendRunner): Promise<string> {
     // cbm-axi owns the output format and always passes flags, so the backend would ignore stdin.
     .filter((line) => !line.includes("echo '<json>' |"))
     .filter((line) => !(JSON_FORMAT_TOOLS[tool] === true && /^\s*--format\b/.test(line)))
+    .filter((line) => !/^\s*--fields\b/.test(line))
+    .map((line) =>
+      tool === "search_graph" && /^\s*--limit\b/.test(line)
+        ? line.replace(/\[default: \d+\]/, `[default: ${SEARCH_GRAPH_LIMIT}]`)
+        : line,
+    )
     .map((line) => line.replace("codebase-memory-mcp cli ", "cbm-axi "));
   const guide = TOOLS.has(tool) ? TOOL_GUIDE[tool as ToolName] : undefined;
   const notes = guide?.notes ?? [];

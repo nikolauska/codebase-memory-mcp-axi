@@ -18,7 +18,7 @@ const NOTES = [
   "Search the graph before reading files broadly; read source through get_code_snippet once a symbol is found",
   "Follow the help lines in each response: next-page commands carry offsets and cursors; replace <placeholders> with values from the rows",
   "has_more: true means a partial list; a relation of gte means the total is a lower bound",
-  "`0 found in project <name>` is a real empty result",
+  "Check warnings before relying on empty results. Unknown trace totals can hide relationships",
   "Pass object arguments as one raw JSON object argument instead of flags",
   "Commands that change state (delete_project, ingest_traces, manage_adr writes, setup hooks, update) run only when the user asks",
   "Exit codes: 0 success, 1 operational failure, 2 invalid usage",

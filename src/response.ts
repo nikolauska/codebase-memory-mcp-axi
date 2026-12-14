@@ -1,3 +1,4 @@
+import { validation } from "./errors.js";
 import { isObject, type JsonObject } from "./shared.js";
 
 const PREVIEW_LIMIT = 1000;
@@ -162,6 +163,14 @@ export function shapeResponse(
   if (options.fields) {
     const fields = options.fields;
     const rows = primary ? output[primary] : undefined;
+    const records = Array.isArray(rows) ? rows.filter(isObject) : [output];
+    if (
+      records.length &&
+      !records.some((row) => fields.some((field) => fieldValue(row, field) !== undefined))
+    ) {
+      const available = [...new Set(records.flatMap((row) => Object.keys(row)))];
+      validation(`Unknown fields: ${fields.join(",")}`, `Available fields: ${available.join(",")}`);
+    }
     if (primary && Array.isArray(rows))
       output[primary] = rows.map((row) => (isObject(row) ? project(row, fields) : row));
     else output = project(output, fields);
@@ -181,7 +190,33 @@ export function shapeResponse(
   const lists = Object.values(output).filter(Array.isArray);
   const empty =
     lists.length > 0 && lists.every((list) => list.length === 0) && continuations.length === 0;
-  if (empty && primary) output[primary] = options.scope ? `0 found in ${options.scope}` : "0 found";
+  const uncertain =
+    tool === "trace_path" &&
+    Object.entries(value).some(
+      ([key, item]) => key.endsWith("_total_relation") && item === "unknown",
+    );
+  if (empty && primary && !uncertain)
+    output[primary] = options.scope ? `0 found in ${options.scope}` : "0 found";
+  if (empty && !options.full && tool === "search_code") {
+    for (const [key, item] of Object.entries(output)) {
+      if (
+        (Array.isArray(item) && !item.length) ||
+        (item === false && key.endsWith("has_more")) ||
+        (item === 0 &&
+          /^(total_results|total_grep_matches|raw_match_count|directories_total|.*_returned)$/.test(
+            key,
+          ))
+      )
+        delete output[key];
+    }
+  }
+  if (uncertain)
+    output.warning = "Trace totals are unknown. Missing rows do not rule out relationships.";
+  if (
+    tool === "get_code_snippet" &&
+    (value.content_verified === false || value.source === "(source not available)")
+  )
+    output.warning = "Source unavailable or unverified. The index may be stale.";
   return { output, truncated: state.truncated, continuations, empty };
 }
 
