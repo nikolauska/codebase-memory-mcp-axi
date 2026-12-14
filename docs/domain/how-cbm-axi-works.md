@@ -47,6 +47,8 @@ Start with `cbm-axi find <query>` for symbols or `cbm-axi grep <text>` for index
 
 `cbm-axi context <symbol>` resolves an exact name, then fetches source and a one-hop call trace in parallel. Multiple candidates are listed for disambiguation. Pass a qualified name to select one. Use `--no-source` to skip source, `--depth <n>` to follow more calls, or `--include-tests` to include tests. The backend applies `--max-output-tokens` separately to the snippet and trace.
 
+Use `refs <symbol>` for indexed calls, callback references, usages and mentions. Locations come from graph edges and may lack line numbers. `impact <symbol>` traces inbound calls including tests to depth 2 by default. `tests <symbol>` shows only test-marked callers on the current page, to depth 3 by default. Follow the next-page command even when a page has no tests. These results estimate reachability and cannot prove test coverage.
+
 Agents usually orient with the project list, index status, and graph schema. They can then:
 
 - search graph symbols and source code;

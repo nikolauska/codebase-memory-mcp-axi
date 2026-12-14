@@ -694,3 +694,49 @@ test("keeps stale path warnings in find and source-free context", async () => {
     assert.match(output, /stale/);
   }
 });
+
+test("refs uses the selected qualified name and returns typed reference locations", async () => {
+  const calls = [];
+  const output = await runWith(["refs", "run", "--project", "demo"], (args) => {
+    calls.push(args);
+    if (args[2] === "search_graph")
+      return { stdout: structured({ cols: ["qn"], rows: [['demo."run"']] }) };
+    return { stdout: structured({ cols: ["kind", "line"], rows: [["CALL_REFERENCE", 17]] }) };
+  });
+  assert.equal(calls.length, 2);
+  const query = calls[1][calls[1].indexOf("--query") + 1];
+  assert.ok(query.includes(JSON.stringify('demo."run"')));
+  assert.match(query, /CALLS\|CALL_REFERENCE/);
+  assert.match(query, /r.line/);
+  assert.match(output, /CALL_REFERENCE,17/);
+});
+test("impact and tests follow inbound calls and keep partial test pages continuable", async () => {
+  for (const command of ["impact", "tests"]) {
+    const calls = [];
+    const output = await runWith([command, "run", "--project", "demo", "--depth", "4"], (args) => {
+      calls.push(args);
+      if (args[2] === "search_graph")
+        return { stdout: structured({ cols: ["qn"], rows: [["demo.run"]] }) };
+      return {
+        stdout: structured({
+          callers: [
+            { qn: "prod", test: false },
+            { qn: "testOne", test: true },
+            { qn: "testTwo", test: "true" },
+          ],
+          has_more: true,
+          next_cursor: "abc",
+        }),
+      };
+    });
+    assert.equal(calls.length, 2);
+    const args = calls[1];
+    assert.ok(args.includes("inbound") && args.includes("4") && args.includes("--include-tests"));
+    assert.match(output, /testOne/);
+    assert.match(output, /testTwo/);
+    if (command === "tests") {
+      assert.doesNotMatch(output, /prod/);
+      assert.match(output, /cbm-axi tests demo.run .*--cursor abc/);
+    } else assert.match(output, /prod/);
+  }
+});
