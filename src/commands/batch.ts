@@ -52,8 +52,8 @@ export function batchCommand(backend: BackendRunner): AxiCliCommand<undefined> {
   };
 }
 
-export function readMany(terms: string[], flags: string[], backend: BackendRunner) {
-  return runQueries(
+export async function readMany(terms: string[], flags: string[], backend: BackendRunner) {
+  const batch = await runQueries(
     terms.map((symbol) => ({
       symbol,
       tool: "get_code_snippet",
@@ -61,6 +61,15 @@ export function readMany(terms: string[], flags: string[], backend: BackendRunne
     })),
     backend,
   );
+  // A resolved name identifies each snippet. Keep input labels when a failure or
+  // field projection removes that identity.
+  const snippets = batch.results.map((entry) => entry.result);
+  if (
+    !batch.failed &&
+    snippets.every((item) => isObject(item) && typeof item.qualified_name === "string")
+  )
+    return { failed: 0, results: snippets };
+  return batch;
 }
 
 async function runQueries(queries: Query[], backend: BackendRunner) {

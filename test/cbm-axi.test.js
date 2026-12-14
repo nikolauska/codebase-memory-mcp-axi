@@ -922,3 +922,14 @@ test("a batch too large for item previews retains complete leading answers and a
   assert.match(output, /source: item0/);
   assert.match(output, /results_omitted: \d+/);
 });
+
+test("successful multi-reads share a compact table and keep the resolved names", async () => {
+  const output = await runWith(["read", "first", "second", "--project", "demo"], (args) => {
+    const name = args[args.indexOf("--qualified-name") + 1];
+    return { stdout: structured({ qualified_name: "demo." + name, source: "return " + name }) };
+  });
+  assert.match(output, /results\[2\]\{qualified_name,source\}/);
+  assert.match(output, /demo.first,return first/);
+  assert.match(output, /demo.second,return second/);
+  assert.doesNotMatch(output, /get_code_snippet/);
+});
