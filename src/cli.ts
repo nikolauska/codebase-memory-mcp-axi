@@ -1,3 +1,4 @@
+import { batchCommand } from "./commands/batch.js";
 import { navigationCommands } from "./commands/navigation.js";
 import { readFile } from "node:fs/promises";
 import {
@@ -30,6 +31,7 @@ export async function run(argv: string[], dependencies: RunDependencies = {}): P
   const commands: Record<string, AxiCliCommand<undefined>> = {
     ...navigationCommands(backend),
     ...createToolCommands(backend),
+    batch: batchCommand(backend),
     tool: createForwardToolCommand(backend),
     help: createHelpCommand(backend),
     setup: createSetupCommand(installHooks),

@@ -740,3 +740,106 @@ test("impact and tests follow inbound calls and keep partial test pages continua
     } else assert.match(output, /prod/);
   }
 });
+
+test("batch shares discovery and version checking, bounds concurrency and preserves order", async () => {
+  const io = capture();
+  let versions = 0,
+    discoveries = 0,
+    active = 0,
+    peak = 0;
+  const queries = Array.from({ length: 7 }, (_, i) => ({ tool: "search_graph", query: "q" + i }));
+  await run(["batch", JSON.stringify(queries)], {
+    stdout: io.stdout,
+    version: "test",
+    backend: async (args) => {
+      if (args[0] === "--version") {
+        versions++;
+        return { status: 0, stderr: "", stdout: "0.13.0" };
+      }
+      if (args[2] === "list_projects") {
+        discoveries++;
+        return {
+          status: 0,
+          stderr: "",
+          stdout: structured({ projects: [{ name: "here", root_path: process.cwd() }] }),
+        };
+      }
+      const data = JSON.parse(readFileSync(args.at(-1), "utf8"));
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, data.query === "q0" ? 15 : 1));
+      active--;
+      return {
+        status: 0,
+        stderr: "",
+        stdout: structured({ answer: data.project + "-" + data.query }),
+      };
+    },
+  });
+  assert.equal(versions, 1);
+  assert.equal(discoveries, 1);
+  assert.ok(peak > 1 && peak <= 4);
+  assert.deepEqual(
+    io.output().match(/here-q\d/g),
+    queries.map((item) => "here-" + item.query),
+  );
+});
+test("batch validates every tool before execution and rejects writes and nested batches", async () => {
+  for (const tool of [
+    "delete_project",
+    "ingest_traces",
+    "index_repository",
+    "manage_adr",
+    "tool",
+    "batch",
+    "constructor",
+  ]) {
+    let calls = 0;
+    const output = await runWith(
+      ["batch", JSON.stringify([{ tool: "search_code", pattern: "x" }, { tool }])],
+      () => {
+        calls++;
+        return { stdout: "" };
+      },
+    );
+    assert.equal(calls, 0);
+    assert.equal(process.exitCode, 2);
+    assert.match(output, /read-only/);
+  }
+});
+test("batch keeps successful answers alongside errors and respects project overrides", async () => {
+  const output = await runWith(
+    [
+      "batch",
+      JSON.stringify([{ tool: "index_status" }, { tool: "index_status", project: "other" }]),
+      "--project",
+      "demo",
+    ],
+    (args) => {
+      const data = JSON.parse(readFileSync(args.at(-1), "utf8"));
+      return {
+        stdout:
+          data.project === "demo"
+            ? structured({ project: "demo" })
+            : structured({ error: "project not found" }, true),
+      };
+    },
+  );
+  assert.match(output, /project: demo/);
+  assert.match(output, /project not found/);
+  assert.match(output, /failed: 1/);
+  assert.equal(process.exitCode, 1);
+});
+test("read retrieves multiple symbols in one invocation with shared flags", async () => {
+  const output = await runWith(
+    ["read", "one", "two", "--project", "demo", "--max-lines", "8"],
+    (args) => {
+      assert.ok(args.includes("--max-lines") && args.includes("8"));
+      return {
+        stdout: structured({ source: "source-" + args[args.indexOf("--qualified-name") + 1] }),
+      };
+    },
+  );
+  assert.match(output, /source-one/);
+  assert.match(output, /source-two/);
+});

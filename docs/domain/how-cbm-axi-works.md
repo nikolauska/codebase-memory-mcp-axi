@@ -49,6 +49,8 @@ Start with `cbm-axi find <query>` for symbols or `cbm-axi grep <text>` for index
 
 Use `refs <symbol>` for indexed calls, callback references, usages and mentions. Locations come from graph edges and may lack line numbers. `impact <symbol>` traces inbound calls including tests to depth 2 by default. `tests <symbol>` shows only test-marked callers on the current page, to depth 3 by default. Follow the next-page command even when a page has no tests. These results estimate reachability and cannot prove test coverage.
 
+Read several symbols with `cbm-axi read first second --max-lines 30`. For mixed requests, use `cbm-axi batch '[{"tool":"search_graph","query":"run"},{"tool":"get_code_snippet","qualified_name":"run"}]'`. Batch accepts the read-only tools listed in `batch --help` and uses backend JSON argument names. Per-item projects override the shared `--project`. Up to four queries run concurrently, sharing project discovery and the backend version check. Answers stay in input order. Invalid tool names reject the entire batch before execution. Individual query failures appear alongside successful answers and set exit code 1.
+
 Agents usually orient with the project list, index status, and graph schema. They can then:
 
 - search graph symbols and source code;

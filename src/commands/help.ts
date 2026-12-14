@@ -1,3 +1,4 @@
+import { BATCH_HELP } from "./batch.js";
 import { NAVIGATION, navigationHelp } from "./navigation.js";
 import type { AxiCliCommand } from "axi-sdk-js";
 import { validation } from "../errors.js";
@@ -8,6 +9,7 @@ import { TOOLS, toolCommand } from "./tool.js";
 const COMMANDS: Record<string, string> = {
   "(none)": "Show the current directory's project status and next commands",
   ...NAVIGATION,
+  batch: "Run a JSON array of read-only backend queries in input order",
   ...Object.fromEntries(Object.entries(TOOL_GUIDE).map(([tool, { summary }]) => [tool, summary])),
   "tool <name>": "Run a backend tool that has no named command yet",
   "setup hooks": "Install session hooks for Claude Code, Codex, and OpenCode (edits user config)",
@@ -59,6 +61,7 @@ export function createHelpCommand(backend: BackendRunner): AxiCliCommand<undefin
 }
 
 export function commandHelp(command: string): string | undefined {
+  if (command === "batch") return BATCH_HELP;
   if (command === "setup") return "usage: cbm-axi setup hooks\n";
   return navigationHelp(command);
 }

@@ -32,7 +32,7 @@ export const TOOL_NAMES = [
 export type ToolName = (typeof TOOL_NAMES)[number];
 export const TOOLS = new Set<string>(TOOL_NAMES);
 
-const AUTO_PROJECT = new Set([
+export const AUTO_PROJECT = new Set([
   "search_graph",
   "search_code",
   "get_code_snippet",

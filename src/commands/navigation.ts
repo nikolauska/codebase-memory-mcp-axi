@@ -1,3 +1,4 @@
+import { readMany } from "./batch.js";
 import type { AxiCliCommand } from "axi-sdk-js";
 import { requestTool } from "../request.js";
 import { shapeResponse } from "../response.js";
@@ -11,7 +12,7 @@ export const NAVIGATION: Record<string, string> = {
   find: "<query> [--file <glob>]  Find an identifier exactly, then try ranked search (search_graph)",
   grep: "<text>  Search indexed text (search_code)",
   outline: "<file>  List declarations (get_file_outline)",
-  read: "<symbol>  Read source (get_code_snippet)",
+  read: "<symbol> [symbol ...]  Read source (get_code_snippet)",
   callers: "<symbol>  Trace inbound calls (trace_path)",
   callees: "<symbol>  Trace outbound calls (trace_path)",
   refs: "<symbol>  Locate calls, callback references, usages and mentions",
@@ -56,6 +57,18 @@ export function navigationCommands(
       async (args: string[]) => {
         if (args.includes("--help") || args.includes("-h")) return navigationHelp(command)!;
         const [term, ...flags] = args;
+        if (
+          command === "read" &&
+          term &&
+          !term.startsWith("-") &&
+          flags.length &&
+          !flags[0].startsWith("-")
+        ) {
+          const firstFlag = args.findIndex((arg) => arg.startsWith("-"));
+          return firstFlag < 0
+            ? readMany(args, [], backend)
+            : readMany(args.slice(0, firstFlag), args.slice(firstFlag), backend);
+        }
         if (!term || term.startsWith("--"))
           validation(`${command} needs a search term, file or symbol`, navigationHelp(command));
         if (!Object.hasOwn(SHORTCUTS, command) && command !== "find")
