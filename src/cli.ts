@@ -1,3 +1,4 @@
+import { budgeted } from "./budget.js";
 import { batchCommand } from "./commands/batch.js";
 import { navigationCommands } from "./commands/navigation.js";
 import { readFile } from "node:fs/promises";
@@ -28,8 +29,9 @@ export async function main(): Promise<void> {
 export async function run(argv: string[], dependencies: RunDependencies = {}): Promise<void> {
   const backend = requireBackendVersion(dependencies.backend ?? runBackend);
   const installHooks = dependencies.installHooks ?? installSessionStartHooks;
+  const navigation = navigationCommands(backend);
   const commands: Record<string, AxiCliCommand<undefined>> = {
-    ...navigationCommands(backend),
+    ...navigation,
     ...createToolCommands(backend),
     batch: batchCommand(backend),
     tool: createForwardToolCommand(backend),
@@ -37,6 +39,8 @@ export async function run(argv: string[], dependencies: RunDependencies = {}): P
     setup: createSetupCommand(installHooks),
   };
 
+  for (const name of [...Object.keys(navigation), "batch"])
+    commands[name] = budgeted(commands[name]);
   await runAxiCli({
     argv,
     commands,

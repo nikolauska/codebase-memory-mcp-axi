@@ -1,3 +1,4 @@
+import { BUDGET_HELP } from "../budget.js";
 import { AxiError, type AxiCliCommand } from "axi-sdk-js";
 import { validation } from "../errors.js";
 import { isObject, type BackendRunner, type JsonObject } from "../shared.js";
@@ -6,6 +7,7 @@ import { resolveProject } from "./dashboard.js";
 import { AUTO_PROJECT, toolCommand } from "./tool.js";
 
 export const BATCH_HELP = `usage: cbm-axi batch '<JSON array>' [--project <name>]
+${BUDGET_HELP}
 Example: cbm-axi batch '[{"tool":"search_graph","query":"run"},{"tool":"get_code_snippet","qualified_name":"run"}]'
 Use backend argument names. Per-item projects override --project.
 Read-only tools: ${[...AUTO_PROJECT, "list_projects", "compare_graphs"].join(", ")}

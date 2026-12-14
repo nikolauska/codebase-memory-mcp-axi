@@ -1,3 +1,4 @@
+import { BUDGET_HELP } from "../budget.js";
 import { readMany } from "./batch.js";
 import type { AxiCliCommand } from "axi-sdk-js";
 import { requestTool } from "../request.js";
@@ -25,17 +26,16 @@ export const NAVIGATION: Record<string, string> = {
 export function navigationHelp(command: string): string | undefined {
   if (!Object.hasOwn(NAVIGATION, command)) return;
   const notes: Record<string, string> = {
-    context:
-      "Use a qualified name to disambiguate. Depth defaults to 1. The token hint applies separately to source and trace.",
+    context: "Use a qualified name to disambiguate. Depth defaults to 1.",
     refs: "Reports indexed CALLS, CALL_REFERENCE, USAGE and MENTIONS edges. Line numbers come from the edge when available.",
     impact: "Follows inbound calls up to depth 2 by default. This estimates possible effects.",
     tests:
       "Filters each inbound page by the backend test marker. Default depth 3. Empty pages do not establish lack of coverage.",
   };
   return (
-    `usage: cbm-axi ${command} ${NAVIGATION[command]}\nPass --project <name> to override automatic selection.\n` +
+    `usage: cbm-axi ${command} ${NAVIGATION[command]}\nPass --project <name> to override automatic selection.\n${BUDGET_HELP}\n` +
     (notes[command]
-      ? notes[command] + " Pass --max-output-tokens <n> for a backend sizing hint.\n"
+      ? notes[command] + "\n"
       : "Additional flags follow the underlying command. Use its --help for options.\n")
   );
 }
@@ -112,7 +112,7 @@ async function inspectSymbol(
   flags: string[],
   backend: BackendRunner,
 ): Promise<JsonObject> {
-  const allowed = ["--project", "--max-output-tokens"];
+  const allowed = ["--project"];
   if (command !== "refs") allowed.push("--depth");
   if (command === "tests") allowed.push("--cursor");
   const options = new Map<string, string>();
@@ -149,8 +149,7 @@ async function inspectSymbol(
       ],
     };
   const qn = rows[0].qn;
-  const budget = options.get("--max-output-tokens");
-  if (budget) scope.push("--max-output-tokens", budget);
+
   const summary = {
     project,
     ...(!!matches.warning && { warning: matches.warning }),

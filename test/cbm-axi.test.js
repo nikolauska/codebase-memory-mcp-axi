@@ -843,3 +843,82 @@ test("read retrieves multiple symbols in one invocation with shared flags", asyn
   assert.match(output, /source-one/);
   assert.match(output, /source-two/);
 });
+
+test("caps the complete rendered context including multibyte source, warnings and trace", async () => {
+  const output = await runWith(
+    ["context", "run", "--project", "demo", "--max-output-tokens", "220"],
+    (args) => {
+      if (args[2] === "search_graph")
+        return { stdout: structured({ cols: ["qn"], rows: [["demo.run"]] }) };
+      if (args[2] === "get_code_snippet")
+        return { stdout: structured({ source: "λ🍒\n".repeat(900), content_verified: false }) };
+      return {
+        stdout: structured({
+          callers: Array.from({ length: 50 }, (_, i) => ({ qn: "caller" + i })),
+        }),
+      };
+    },
+  );
+  assert.ok(Buffer.byteLength(output) <= 880);
+  assert.match(output, /output_truncated: true/);
+  assert.match(output, /stale/);
+  assert.match(output, /λ🍒/);
+  assert.match(output, /caller0/);
+  assert.doesNotMatch(output, /�/);
+});
+test("batch shares one budget across items and retains failures", async () => {
+  const queries = ["one", "two", "bad"].map((qualified_name) => ({
+    tool: "get_code_snippet",
+    qualified_name,
+  }));
+  const output = await runWith(
+    ["batch", JSON.stringify(queries), "--project", "demo", "--max-output-tokens", "200"],
+    (args) => {
+      const { qualified_name: name } = JSON.parse(readFileSync(args.at(-1), "utf8"));
+      return {
+        stdout:
+          name === "bad"
+            ? structured({ error: "unavailable" }, true)
+            : structured({ source: (name + "\n").repeat(500) }),
+      };
+    },
+  );
+  assert.ok(Buffer.byteLength(output) <= 800);
+  assert.match(output, /output_truncated: true/);
+  assert.match(output, /one/);
+  assert.match(output, /two/);
+  assert.match(output, /unavailable/);
+  assert.equal(process.exitCode, 1);
+});
+test("small budgets return a structured retry hint and invalid budgets fail before discovery", async () => {
+  const output = await runWith(
+    ["read", "run", "--project", "demo", "--max-output-tokens=32"],
+    () => ({ stdout: structured({ source: "x".repeat(4096), name: "long".repeat(100) }) }),
+  );
+  assert.ok(Buffer.byteLength(output) <= 128);
+  assert.match(output, /output_truncated: true/);
+  assert.match(output, /--max-output-tokens/);
+  for (const budget of ["0", "-1", "bad", "2.2"]) {
+    const error = await runWith(["find", "run", "--max-output-tokens", budget], () =>
+      assert.fail(),
+    );
+    assert.equal(process.exitCode, 2);
+    assert.match(error, /--max-output-tokens/);
+  }
+});
+test("a batch too large for item previews retains complete leading answers and an omission count", async () => {
+  const output = await runWith(
+    [
+      "read",
+      ...Array.from({ length: 20 }, (_, i) => "item" + i),
+      "--project",
+      "demo",
+      "--max-output-tokens",
+      "120",
+    ],
+    (args) => ({ stdout: structured({ source: args[args.indexOf("--qualified-name") + 1] }) }),
+  );
+  assert.ok(Buffer.byteLength(output) <= 480);
+  assert.match(output, /source: item0/);
+  assert.match(output, /results_omitted: \d+/);
+});
