@@ -113,9 +113,9 @@ export function serializeToolArgs(args: string[]): string[] {
 }
 
 export function shellQuote(value: string): string {
-  if (value !== "" && !/[\s"'<>|&;$`(){}\\*?]/.test(value)) return value;
-  // Single quotes keep JSON arguments and Cypher readable and stop `$` expansion in POSIX shells.
-  return value.includes("'") ? JSON.stringify(value) : `'${value}'`;
+  if (/^[a-zA-Z0-9_./,:@+=-]+$/.test(value)) return value;
+  // Close the quoted portion around apostrophes without enabling shell expansion.
+  return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
 function parseObject(text: string, tool: string): JsonObject {

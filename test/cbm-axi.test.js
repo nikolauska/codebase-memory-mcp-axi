@@ -153,7 +153,10 @@ test("suggests the usual next command after results but not after an empty searc
   const found = await runWith(["search_graph", "--project", "demo", "--query", "x"], () => ({
     stdout: structured({ cols: ["qn"], rows: [["demo.X"]], has_more: false }),
   }));
-  assert.match(found, /cbm-axi get_code_snippet --project demo --qualified-name <qn>` for source/);
+  assert.match(
+    found,
+    /cbm-axi get_code_snippet --project demo --qualified-name demo\.X` for source/,
+  );
 
   const empty = await runWith(["search_graph", "--project", "demo", "--query", "x"], () => ({
     stdout: structured({ cols: ["qn"], rows: [], has_more: false }),
@@ -290,7 +293,7 @@ test("reports backend usage failures as validation errors with cbm-axi help", as
   assert.match(unknownFlag, /Run `cbm-axi search_graph --help`/);
 
   process.exitCode = undefined;
-  const missing = await runWith(["index_status"], () => ({
+  const missing = await runWith(["index_status", "--project", ""], () => ({
     status: 1,
     stdout: structured(
       { error: "missing required argument: project", hint: 'Pass {"project":"<name>"}' },
@@ -557,4 +560,55 @@ test("compacts empty text searches while retaining full diagnostics on request",
   assert.doesNotMatch(output, /raw_matches|total_grep_matches|has_more/);
   assert.match(output, /search_graph --project demo --query xyz/);
   assert.match(await runWith([...args, "--full"], handler), /raw_matches/);
+});
+
+test("infers one project, scopes pagination and flags missing indexed files", async () => {
+  const output = await runWith(["search_graph", "--query", "run"], (args) => {
+    if (args[2] === "list_projects")
+      return { stdout: structured({ projects: [{ name: "here", root_path: process.cwd() }] }) };
+    assert.equal(args[args.indexOf("--project") + 1], "here");
+    return {
+      stdout: structured({
+        cols: ["qn", "file"],
+        rows: [["demo.run", "no-such-source.go"]],
+        has_more: true,
+        next_offset: 1,
+      }),
+    };
+  });
+  assert.match(output, /warning: .*stale/);
+  assert.match(output, /--project here .*--offset 1/);
+  assert.match(output, /--qualified-name <qn>/);
+});
+test("requires a choice for multiple indexes and suggests indexing an unknown directory", async () => {
+  for (const names of [[], ["one", "two"]]) {
+    const output = await runWith(["search_code", "--pattern", "x"], (args) => {
+      assert.equal(args[2], "list_projects");
+      return {
+        stdout: structured({ projects: names.map((name) => ({ name, root_path: process.cwd() })) }),
+      };
+    });
+    assert.equal(process.exitCode, 2);
+    assert.match(output, names.length ? /one, two/ : /index_repository --repo-path/);
+  }
+});
+test("never infers projects for writes or generic tools", async () => {
+  for (const command of [
+    ["delete_project"],
+    ["manage_adr", "--mode", "update"],
+    ["tool", "future"],
+  ]) {
+    const calls = [];
+    await runWith(command, (args) => {
+      calls.push(args[2]);
+      return { stdout: structured({ ok: true }) };
+    });
+    assert.deepEqual(calls, [command.at(0) === "tool" ? "future" : command[0]]);
+  }
+});
+test("quotes symbol names with apostrophes and shell expansions in suggestions", async () => {
+  const output = await runWith(["search_graph", "--project", "demo"], () => ({
+    stdout: structured({ cols: ["qn"], rows: [["demo.it's$here"]] }),
+  }));
+  assert.ok(output.includes("--qualified-name 'demo.it'\\\\''s$here'"), output);
 });

@@ -1,8 +1,9 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { resolve, relative, isAbsolute, sep } from "node:path";
+import { requestTool, JSON_FORMAT_TOOLS } from "../request.js";
+import { resolveProject } from "./dashboard.js";
 import type { AxiCliCommand } from "axi-sdk-js";
-import { decodeBackendResult, executeBackend } from "../backend.js";
+import { executeBackend } from "../backend.js";
 import { operational, validation } from "../errors.js";
 import { shapeResponse } from "../response.js";
 import { isObject, type BackendRunner, type JsonObject } from "../shared.js";
@@ -31,24 +32,19 @@ export const TOOL_NAMES = [
 export type ToolName = (typeof TOOL_NAMES)[number];
 export const TOOLS = new Set<string>(TOOL_NAMES);
 
-// These tools default to upstream's `tree` text layout; cbm-axi needs JSON to render TOON.
-// The backend rejects `format` on every other tool.
-const JSON_FORMAT_TOOLS: Record<string, true> = {
-  check_index_coverage: true,
-  detect_changes: true,
-  get_architecture: true,
-  get_code_snippet: true,
-  get_file_outline: true,
-  get_graph_schema: true,
-  index_status: true,
-  list_projects: true,
-  manage_adr: true,
-  query_graph: true,
-  search_code: true,
-  search_graph: true,
-  trace_path: true,
-};
-
+const AUTO_PROJECT = new Set([
+  "search_graph",
+  "search_code",
+  "get_code_snippet",
+  "get_file_outline",
+  "trace_path",
+  "index_status",
+  "get_graph_schema",
+  "get_architecture",
+  "detect_changes",
+  "check_index_coverage",
+  "query_graph",
+]);
 const SEARCH_GRAPH_LIMIT = 20;
 
 // Commands that usually follow a non-empty result. `{project}` is filled in; `<...>`
@@ -93,6 +89,9 @@ export async function toolCommand(
   const parsed = outputFlags(args);
   if (parsed.help) return toolHelp(tool, backend);
   let toolArgs = ToolArgs.parse(tool, parsed.toolArgs);
+  const inferred =
+    AUTO_PROJECT.has(tool) && !toolArgs.has("project") ? await resolveProject(backend) : undefined;
+  if (inferred) toolArgs = toolArgs.with({ project: inferred.name });
   if (tool === "search_graph" && !toolArgs.has("limit"))
     toolArgs = toolArgs.with({ limit: SEARCH_GRAPH_LIMIT });
   const value = await requestTool(tool, toolArgs, backend);
@@ -112,6 +111,23 @@ export async function toolCommand(
     full: parsed.full,
     scope: typeof project === "string" ? `project ${project}` : undefined,
   });
+  // Only a resolved project gives us a trusted base for repo-relative paths.
+  if (
+    inferred &&
+    (tool === "search_graph" || tool === "search_code") &&
+    Array.isArray(shaped.output.results)
+  ) {
+    const missing = shaped.output.results.find((row) => {
+      if (!isObject(row) || typeof row.file !== "string") return false;
+      const path = resolve(inferred.root, row.file);
+      const local = relative(inferred.root, path);
+      return (
+        local !== ".." && !local.startsWith(".." + sep) && !isAbsolute(local) && !existsSync(path)
+      );
+    });
+    if (missing)
+      shaped.output.warning = `Index may be stale. Indexed path unavailable: ${missing.file}`;
+  }
   const fieldsFlag = parsed.fields ? ` --fields ${parsed.fields.join(",")}` : "";
   const help: string[] = [];
   if (shaped.truncated)
@@ -147,47 +163,34 @@ export async function toolCommand(
       // Upstream's poll text describes MCP arguments; the help line above is the cbm-axi form.
       if (!parsed.full) delete shaped.output.poll;
     } else if (value.state === "succeeded") help.push(...nextSteps(tool, project));
-  } else help.push(...nextSteps(tool, project));
+  } else help.push(...nextSteps(tool, project, shaped.output));
   if (help.length > 0) shaped.output.help = help;
   return shaped.output;
 }
 
-function nextSteps(tool: string, project: string | undefined): string[] {
+function nextSteps(tool: string, project: string | undefined, output: JsonObject = {}): string[] {
+  const rows = output.results;
+  const row =
+    Array.isArray(rows) &&
+    rows.length === 1 &&
+    !output.has_more &&
+    !output.offset &&
+    !output.result_offset
+      ? rows[0]
+      : undefined;
+  const qn = isObject(row) && typeof row.qn === "string" ? row.qn : undefined;
   return (NEXT_STEPS[tool] ?? []).map(([command, purpose]) => {
-    const scoped = command.replace("{project}", project ? shellQuote(project) : "<project>");
+    const scoped = command.replace(/\{project\}|<qn>|<name>/g, (token) =>
+      token === "{project}"
+        ? project
+          ? shellQuote(project)
+          : "<project>"
+        : qn
+          ? shellQuote(qn)
+          : token,
+    );
     return `Run \`cbm-axi ${scoped}\` ${purpose}`;
   });
-}
-
-export async function requestTool(
-  tool: string,
-  args: ToolArgs,
-  backend: BackendRunner,
-): Promise<unknown> {
-  let request = args;
-  if (JSON_FORMAT_TOOLS[tool] === true) {
-    if (args.has("format"))
-      validation(
-        "--format is managed by cbm-axi",
-        `Remove --format; cbm-axi always renders TOON. Run \`cbm-axi ${tool} --help\``,
-      );
-    request = args.with({ format: "json" });
-  }
-  const inline = request.inlineJson();
-  if (inline === undefined) {
-    const result = await executeBackend(backend, ["cli", "--json", tool, ...request.backendArgs()]);
-    return decodeBackendResult(result, tool);
-  }
-  const directory = await mkdtemp(join(tmpdir(), "cbm-axi-"));
-  try {
-    const file = join(directory, "args.json");
-    // Arguments can carry trace data or ADR text, so only the current user may read them.
-    await writeFile(file, inline, { mode: 0o600 });
-    const result = await executeBackend(backend, ["cli", "--json", tool, "--args-file", file]);
-    return decodeBackendResult(result, tool);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
 }
 
 async function toolHelp(tool: string, backend: BackendRunner): Promise<string> {
@@ -199,6 +202,11 @@ async function toolHelp(tool: string, backend: BackendRunner): Promise<string> {
     // cbm-axi owns the output format and always passes flags, so the backend would ignore stdin.
     .filter((line) => !line.includes("echo '<json>' |"))
     .filter((line) => !(JSON_FORMAT_TOOLS[tool] === true && /^\s*--format\b/.test(line)))
+    .map((line) =>
+      AUTO_PROJECT.has(tool) && /^\s*--project\b/.test(line)
+        ? line.replace("[required]", "[default: closest unique indexed root]")
+        : line,
+    )
     .filter((line) => !/^\s*--fields\b/.test(line))
     .map((line) =>
       tool === "search_graph" && /^\s*--limit\b/.test(line)

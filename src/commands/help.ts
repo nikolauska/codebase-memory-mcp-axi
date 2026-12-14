@@ -14,7 +14,7 @@ const COMMANDS: Record<string, string> = {
 
 // General rules for every command; command-specific notes live in each command's --help.
 const NOTES = [
-  "Graph commands need --project <project>; run `cbm-axi` or `cbm-axi list_projects` to find it",
+  "Read-only graph queries infer the closest unique indexed root. Use --project <name> to override or disambiguate",
   "Search the graph before reading files broadly; read source through get_code_snippet once a symbol is found",
   "Follow the help lines in each response: next-page commands carry offsets and cursors; replace <placeholders> with values from the rows",
   "has_more: true means a partial list; a relation of gte means the total is a lower bound",

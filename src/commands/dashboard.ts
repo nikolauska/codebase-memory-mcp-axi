@@ -2,7 +2,8 @@ import { cwd } from "node:process";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { isObject, type BackendRunner, type JsonObject } from "../shared.js";
 import { shellQuote, ToolArgs } from "../tool-args.js";
-import { requestTool } from "./tool.js";
+import { requestTool } from "../request.js";
+import { validation } from "../errors.js";
 
 const INSTRUCTIONS = [
   "Run `cbm-axi --help` to choose a command and `cbm-axi <command> --help` for its flags.",
@@ -120,4 +121,19 @@ export function currentProjects(projects: unknown[], directory: string): Project
     else if (root.length === bestLength) best.push({ name: item.name, root });
   }
   return best;
+}
+
+export async function resolveProject(backend: BackendRunner): Promise<ProjectRoot> {
+  const candidates = currentProjects(await listAllProjects(backend), cwd());
+  if (!candidates.length)
+    validation(
+      "No indexed project for this directory",
+      "Run `cbm-axi index_repository --repo-path " + shellQuote(cwd()) + "` or pass --project",
+    );
+  if (candidates.length > 1)
+    validation(
+      "Multiple projects at this root: " + candidates.map((item) => item.name).join(", "),
+      "Choose one with --project <name>",
+    );
+  return candidates[0];
 }
