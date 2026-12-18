@@ -14,6 +14,12 @@ updates:
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
+    # src/budget.ts measures output with this package, but axi-sdk-js prints it
+    # with its own copy. A different major formats output differently, so the
+    # budget would mis-measure; bump majors only when axi-sdk-js moves too.
+    ignore:
+      - dependency-name: "@toon-format/toon"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: chore
       include: scope
