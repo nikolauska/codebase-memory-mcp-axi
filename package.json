@@ -37,7 +37,7 @@
     "bench": "npm run build && node scripts/bench.js"
   },
   "dependencies": {
-    "@toon-format/toon": "^2.3.1",
+    "@toon-format/toon": "^4.4.0",
     "axi-sdk-js": "^0.1.11"
   },
   "devDependencies": {
