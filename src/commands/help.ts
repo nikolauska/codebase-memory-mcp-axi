@@ -7,7 +7,7 @@ import { TOOL_GUIDE } from "./guide.js";
 import { TOOLS, toolCommand } from "./tool.js";
 
 const COMMANDS: Record<string, string> = {
-  "(none)": "Show the current directory's project status and next commands",
+  "(none)": "Show the current directory's project status, Git freshness and next commands",
   ...NAVIGATION,
   batch: "Run a JSON array of read-only backend queries in input order",
   ...Object.fromEntries(Object.entries(TOOL_GUIDE).map(([tool, { summary }]) => [tool, summary])),

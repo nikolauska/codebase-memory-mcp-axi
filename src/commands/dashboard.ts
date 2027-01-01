@@ -1,3 +1,4 @@
+import { coverageFor, freshness } from "../freshness.js";
 import { cwd } from "node:process";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { isObject, type BackendRunner, type JsonObject } from "../shared.js";
@@ -22,6 +23,7 @@ export interface ProjectRoot {
 interface ProjectState extends ProjectRoot {
   status: JsonObject;
   legacy: boolean;
+  coverage: unknown;
 }
 
 export async function dashboard(backend: BackendRunner): Promise<JsonObject> {
@@ -45,7 +47,8 @@ export async function dashboard(backend: BackendRunner): Promise<JsonObject> {
   const [current, ...others] = states;
   const project = shellQuote(current.name);
   const help: string[] = [];
-  if (current.legacy) {
+  const git = freshness(current.name, current.root, current.coverage);
+  if (current.legacy || git.freshness === "stale") {
     help.push(
       `Run \`cbm-axi index_repository --repo-path ${shellQuote(current.root)} --name ${project}\` to rebuild the index`,
     );
@@ -62,6 +65,7 @@ export async function dashboard(backend: BackendRunner): Promise<JsonObject> {
     ...Object.fromEntries(
       SUMMARY_KEYS.filter((key) => key in current.status).map((key) => [key, current.status[key]]),
     ),
+    ...git,
     ...(current.legacy && {
       index: "built before generation tracking; paging cursors and coverage checks need a rebuild",
     }),
@@ -76,16 +80,13 @@ async function projectState(candidate: ProjectRoot, backend: BackendRunner): Pro
     requestTool("index_status", ToolArgs.parse("index_status", args), backend),
     // Coverage metadata is the only backend signal of an index built before generation
     // tracking. It is advisory, so a failed probe must not break the home view.
-    requestTool(
-      "check_index_coverage",
-      ToolArgs.parse("check_index_coverage", [...args, "--scopes", "."]),
-      backend,
-    ).catch(() => undefined),
+    coverageFor(candidate.name, backend),
   ]);
   const generation =
     isObject(coverage) && isObject(coverage.metadata) ? coverage.metadata.generation : undefined;
   return {
     ...candidate,
+    coverage,
     status: isObject(status) ? status : {},
     // Upstream refuses snapshot cursors for these same generation values.
     legacy: generation === "" || generation === "legacy",

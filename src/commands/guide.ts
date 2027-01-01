@@ -64,11 +64,17 @@ export const TOOL_GUIDE: Record<ToolName, { summary: string; notes?: string[] }>
     ],
   },
   list_projects: { summary: "List indexed projects and their root paths" },
-  index_status: { summary: "Show a project's index status and coverage details" },
+  index_status: {
+    summary: "Show index status, Git freshness and coverage details",
+    notes: [
+      "stale means HEAD changed, modified means local edits at the same commit, and unknown means the indexed snapshot cannot be verified",
+    ],
+  },
   index_repository: {
     summary: "Index or re-index a repository (--repo-path)",
     notes: [
       "A first index of a large repository can take minutes",
+      "Use synchronous indexing to record the Git commit for freshness checks. Async jobs cannot be tied to a commit reliably",
       "With a running codebase-memory-mcp daemon, --async true returns at once; poll with --status true",
       "If the user cache is not writable, ask the user before retrying with elevated filesystem access",
     ],

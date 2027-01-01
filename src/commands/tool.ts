@@ -1,3 +1,4 @@
+import { coverageFor, freshness, recordIndex, snapshot } from "../freshness.js";
 import { existsSync } from "node:fs";
 import { resolve, relative, isAbsolute, sep } from "node:path";
 import { requestTool, JSON_FORMAT_TOOLS } from "../request.js";
@@ -96,6 +97,10 @@ export async function toolCommand(
   if (inferred) toolArgs = toolArgs.with({ project: inferred.name });
   if (tool === "search_graph" && !toolArgs.has("limit"))
     toolArgs = toolArgs.with({ limit: SEARCH_GRAPH_LIMIT });
+  const before =
+    tool === "index_repository" && !toolArgs.has("status")
+      ? snapshot(toolArgs.get("repo_path"))
+      : undefined;
   const value = await requestTool(tool, toolArgs, backend);
   if (value === undefined || value === null)
     operational("backend returned no result", `Run \`cbm-axi ${tool} --help\``);
@@ -108,6 +113,15 @@ export async function toolCommand(
       : isObject(value) && typeof value.project === "string"
         ? value.project
         : undefined;
+  if (project && isObject(value)) {
+    if (tool === "index_repository" && value.status === "indexed")
+      await recordIndex(project, before, backend);
+    if (tool === "index_status")
+      Object.assign(
+        value,
+        freshness(project, value.root_path ?? inferred?.root, await coverageFor(project, backend)),
+      );
+  }
   const shaped = shapeResponse(tool, value, {
     fields: parsed.fields,
     full: parsed.full,

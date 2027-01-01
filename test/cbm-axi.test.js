@@ -1,6 +1,8 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { requireBackendVersion } from "../dist/backend.js";
 import { run } from "../dist/cli.js";
@@ -415,7 +417,10 @@ test("dashboard finds the current project beyond the first project page", async 
       { here: "2026-09-26T19:54:45Z" },
     ),
   );
-  assert.match(output, /project: here\nstatus: ready\nnodes: 3\nedges: 2\nhelp/);
+  assert.match(
+    output,
+    /project: here\nstatus: ready\nnodes: 3\nedges: 2\nfreshness: unknown\nhelp/,
+  );
   assert.doesNotMatch(output, /not_indexed|rebuild/);
 });
 
@@ -932,4 +937,82 @@ test("successful multi-reads share a compact table and keep the resolved names",
   assert.match(output, /demo.first,return first/);
   assert.match(output, /demo.second,return second/);
   assert.doesNotMatch(output, /get_code_snippet/);
+});
+
+test("Git freshness follows the indexed generation on the dashboard and index_status", async (t) => {
+  const temp = mkdtempSync(join(tmpdir(), "cbm-git-"));
+  const root = join(temp, "repo");
+  const cwd = process.cwd();
+  t.after(() => {
+    process.chdir(cwd);
+    rmSync(temp, { recursive: true, force: true });
+  });
+  const previous = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = join(temp, "cache");
+  t.after(() => {
+    if (previous === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = previous;
+  });
+  execFileSync("git", ["init", "-q", root]);
+  process.chdir(root);
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.org",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { encoding: "utf8" },
+    ).trim();
+  const commit = () => {
+    git("add", ".");
+    git("commit", "-qm", "change");
+    return git("rev-parse", "--short=7", "HEAD");
+  };
+  writeFileSync("a.js", "one");
+  const first = commit();
+  let generation = "g1";
+  const handler = (args) => ({
+    stdout: structured(
+      {
+        list_projects: { projects: [{ name: "demo", root_path: root }] },
+        index_repository: { project: "demo", status: "indexed" },
+        index_status: { project: "demo", status: "ready", root_path: root },
+        check_index_coverage: { metadata: { generation: "time", store_generation: generation } },
+      }[args[2]],
+    ),
+  });
+  const status = () => runWith(["index_status", "--project", "demo"], handler);
+  const index = () => runWith(["index_repository", "--repo-path", root], handler);
+  assert.match(await status(), /freshness: unknown/);
+  await index();
+  assert.match(await runWith([], handler), /freshness: current/);
+  writeFileSync("a.js", "two");
+  assert.match(await status(), /freshness: modified/);
+  const second = commit();
+  const stale = await runWith([], handler);
+  assert.match(stale, /freshness: stale/);
+  assert.match(stale, new RegExp('indexed_commit: "?' + first));
+  assert.match(stale, new RegExp('current_commit: "?' + second));
+  assert.match(stale, /commits_behind: 1/);
+  generation = "g2";
+  assert.match(await status(), /freshness: unknown/);
+  await index();
+  assert.match(await status(), /freshness: current/);
+  git("switch", "-qc", "diverged", first);
+  writeFileSync("a.js", "different");
+  commit();
+  const diverged = await status();
+  assert.match(diverged, /freshness: stale/);
+  assert.doesNotMatch(diverged, /commits_behind/);
+  writeFileSync("a.js", "local edits");
+  generation = "g3";
+  await index();
+  git("restore", "a.js");
+  assert.match(await status(), /freshness: unknown/);
 });
